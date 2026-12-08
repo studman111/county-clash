@@ -17,19 +17,19 @@ FACTORS = {
                  type_name="Thrifty", icon="🏠",
                  what="Typical monthly rent in September 2026"),
     "afford": dict(name="Affordability", direction="lower", unit="percent of income",
-                   fmt="{:.1f}%", source="Zillow rent (Sept 2026) and USDA ERS median household income (2022)",
+                   fmt="{:.1f}% of income", source="Zillow rent (Sept 2026) and USDA ERS median household income (2022)",
                    type_name="Budget", icon="💰",
                    what="Twelve months of rent as a share of the county's median household income"),
     "jobs": dict(name="Job growth", direction="higher", unit="percent change",
-                 fmt="{:+.1f}%", source="USDA ERS, employed residents 2018 and 2023",
+                 fmt="{:+.1f}% jobs", source="USDA ERS, employed residents 2018 and 2023",
                  type_name="Booming", icon="📈",
                  what="Change in the number of employed residents from 2018 to 2023"),
     "safety": dict(name="Disaster risk", direction="lower", unit="disasters since 2015",
-                   fmt="{:.0f}", source="FEMA disaster declarations, 2015 to October 2026",
+                   fmt="{:.0f} disasters", source="FEMA disaster declarations, 2015 to October 2026",
                    type_name="Safe haven", icon="🛡️",
                    what="Distinct federally declared disasters since 2015, not counting COVID-19"),
     "momentum": dict(name="Momentum", direction="higher", unit="net movers per 1,000 residents",
-                     fmt="{:+.1f}", source="Census Bureau population estimates, vintage 2024",
+                     fmt="{:+.1f} per 1,000", source="Census Bureau population estimates, vintage 2024",
                      type_name="Rising", icon="🚀",
                      what="People who moved in from other US counties minus people who moved out, 2024, per 1,000 residents"),
     "weather": dict(name="Weather", direction="higher", unit="comfortable months out of 12",
@@ -96,6 +96,11 @@ def percentile_scores(values, direction, target=None):
     return (r - 1) / (n - 1) * 100
 
 
+def rarity_counts(n):
+    """Legendary is the top 1 percent, Epic the next 4, Rare the next 15, each at least one card."""
+    return max(1, round(0.01 * n)), max(1, round(0.04 * n)), max(1, round(0.15 * n))
+
+
 def score(df, weights, prefs):
     """weights: {factor key: points}. Returns (deck DataFrame sorted by fit, stats)."""
     active = {k: w for k, w in weights.items() if w > 0}
@@ -116,9 +121,9 @@ def score(df, weights, prefs):
     deck["fit"] = sum(deck[f"pct_{k}"] * w for k, w in active.items()) / total
     deck = deck.sort_values(["fit", "POPESTIMATE2024"], ascending=[False, False])
     deck["rank"] = np.arange(1, len(deck) + 1)
-    pct_rank = deck["rank"] / len(deck)
-    deck["rarity"] = np.select([pct_rank <= 0.01, pct_rank <= 0.05, pct_rank <= 0.20],
-                               ["Legendary", "Epic", "Rare"], "Common")
+    n_leg, n_epic, n_rare = rarity_counts(len(deck))
+    deck["rarity"] = np.select([deck["rank"] <= n_leg, deck["rank"] <= n_leg + n_epic,
+                                deck["rank"] <= n_leg + n_epic + n_rare], ["Legendary", "Epic", "Rare"], "Common")
     pcts = deck[[f"pct_{k}" for k in used]]
     deck["card_type"] = pcts.idxmax(axis=1).str[4:].map(lambda k: FACTORS[k]["type_name"])
     return deck, dict(n=len(deck), used=used)

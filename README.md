@@ -1,7 +1,7 @@
 # County Clash: where should a finance graduate live?
 
 County Clash is a trading card game that ranks US counties by how well each one fits what you care about.
-Spend 100 power points across factor cards, open a pack of counties, and battle any two of them head to head.
+Draft a hand of the 3 to 5 factor cards you care about most, rip open a pack of counties, and battle any two of them head to head.
 
 Built with Streamlit for the capstone of FINN 43203, Financial Data Analytics I, at the Sam M. Walton College
 of Business, University of Arkansas.
@@ -10,7 +10,7 @@ of Business, University of Arkansas.
 
 | Page | What happens there |
 |---|---|
-| Build your deck | You spread 100 power points across up to nine factors. Your points become the weights, shown in a table and a chart. |
+| Draft your hand | Pick 3 to 5 factor cards in order of importance. The order becomes the weights (with 4 cards, 40, 30, 20 and 10 percent), shown on the page and in a chart. |
 | Open your pack | The counties are ranked by fit power. The top five flip over as cards, with the full standings below. |
 | Battle | Pick any two counties. Each factor is one round, and fit power decides the winner. Includes a rent history chart. |
 | Stats and map | A US map of fit power, the spread of scores, and what each factor adds to the top 10. |
