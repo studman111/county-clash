@@ -340,7 +340,8 @@ def page_pack():
 
     top = deck.head(10).iloc[::-1]
     fig = px.bar(top, x="fit", y="label", orientation="h", color="rarity", color_discrete_map=RARITY_COLORS,
-                 text=top["fit"].round(1), title="Top 10 counties by fit power")
+                 text=top["fit"].round(1), title="Top 10 counties by fit power",
+                 labels={"rarity": "Rarity", "label": "County"})
     fig.update_xaxes(range=[0, 100], title="Fit power (0 to 100)")
     fig.update_yaxes(title=None)
     st.plotly_chart(dark(fig), width="stretch")
@@ -533,6 +534,8 @@ Every factor is a stat on the card. Your power points decide how much each stat 
     no_rent = COUNTIES["rent_2026_09"].isna().sum()
     st.markdown(f"""
 - **Counties left out.** Of the {total:,} counties, {complete:,} have a value for every factor and can be in the game.
+  Your own deck can be smaller, because the Kinds of county setting can leave out metropolitan, micropolitan or
+  rural counties.
   {no_rent:,} have no Zillow rent, because Zillow publishes a rent only for counties with enough listings. Those
   are mostly small rural counties, so the game leans toward larger places. The other counties left out are missing a
   value from another source, such as the 78 municipios of Puerto Rico, which the population estimates do not cover.
