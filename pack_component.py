@@ -43,8 +43,9 @@ html,body{margin:0;background:transparent;color:#F3EFE6;font-family:'Nunito',san
 #flash.go{animation:flash 1s ease-out}
 @keyframes flash{0%{opacity:0}15%{opacity:1}100%{opacity:0}}
 canvas{position:absolute;inset:0;pointer-events:none}
-#summary{position:absolute;inset:0;overflow-y:auto;padding:10px 0 40px;display:none}
-#summary .cc-row{transform:scale(.82);transform-origin:top center;margin-top:-6px}
+#summary{position:absolute;inset:0;overflow:hidden;padding:4px 0 0;display:none}
+#summary .cc-row{zoom:.6;gap:14px;margin:6px auto 0;max-width:1700px}
+#summary .cc-card{animation:cc-flip .5s cubic-bezier(.2,.8,.2,1) both}
 #summary h3{text-align:center;font-family:'Bungee',cursive;color:#F2B544;margin:6px 0 0}
 button.rip{position:absolute;bottom:40px;background:#F2B544;color:#101624;border:0;border-radius:10px;padding:9px 18px;font-weight:800;font-family:'Nunito';cursor:pointer}
 </style></head><body>
@@ -103,7 +104,7 @@ function flip(s){ s.classList.add('flipped'); const c=CARDS[idx]; play('flip');
   else if(c.rarity==='Epic'){ setTimeout(()=>play('win'),350); } }
 function fling(s,dir){ s.classList.add(dir); idx++; update(); if(idx>=slots.length) setTimeout(summary,450); }
 function summary(){ hint.textContent=''; const el=document.getElementById('summary');
-  el.innerHTML='<h3>Your pulls</h3><div class="cc-row">'+CARDS.map(c=>c.html).join('')+'</div>'; el.style.display='block'; }
+  el.innerHTML='<h3>Your pulls</h3><div class="cc-row">'+CARDS.slice().reverse().map(c=>c.html).join('')+'</div>'; el.style.display='block'; }
 function confetti(){ const cv=document.getElementById('fx'), ctx=cv.getContext('2d'); cv.width=stage.clientWidth; cv.height=stage.clientHeight;
   const cols=['#F2B544','#B48CFF','#5AB0FF','#36c28e','#ff8a5c']; const ps=[];
   for(let i=0;i<160;i++) ps.push({x:cv.width/2,y:cv.height/2,vx:(Math.random()-.5)*14,vy:Math.random()*-14-3,r:Math.random()*6+3,c:cols[i%5],a:Math.random()*6});
