@@ -75,10 +75,9 @@ def factor_values(df, prefs):
         lo, hi = prefs["temp_range"]
         temps = df[MONTH_COLS]
         out["weather"] = ((temps >= lo) & (temps <= hi)).sum(axis=1).where(temps.notna().all(axis=1))
-    fam = prefs.get("family_geoid")
-    if fam and fam in set(df["GEOID"]):
-        row = df.loc[df["GEOID"] == fam].iloc[0]
-        out["family"] = haversine_miles(df["lat"], df["lon"], row["lat"], row["lon"])
+    fam = prefs.get("family_latlon")  # the family county's center, looked up in the full county list
+    if fam is not None:
+        out["family"] = haversine_miles(df["lat"], df["lon"], fam[0], fam[1])
     return out
 
 

@@ -144,11 +144,12 @@ def points():
 
 def prefs():
     fam = st.session_state["family_label"]
-    geoid = None
+    latlon = None
     if fam != "None":
-        geoid = COUNTIES.loc[COUNTIES["label"] == fam, "GEOID"].iloc[0]
+        row = COUNTIES.loc[COUNTIES["label"] == fam].iloc[0]
+        latlon = (row["lat"], row["lon"])
     return {"temp_range": st.session_state["temp_range"], "rain_target": st.session_state["rain_target"],
-            "family_geoid": geoid}
+            "family_latlon": latlon}
 
 
 def deck_problems():
