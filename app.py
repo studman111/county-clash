@@ -62,19 +62,7 @@ def available_factors():
 AVAILABLE = available_factors()
 
 MIN_HAND, MAX_HAND = 3, 5
-STARTERS = {
-    "Budget hunter": ["afford", "rent", "jobs", "safety"],
-    "Weather chaser": ["weather", "rain", "safety", "rent"],
-    "Jet-setter": ["airport", "jobs", "momentum"],
-    "Career climber": ["jobs", "momentum", "afford", "airport"],
-}
-SLOT_NAMES = ["1st", "2nd", "3rd", "4th", "5th"]
-
-
-def rank_weights(n):
-    """Weights in percent for a hand of n cards: the 1st card gets n shares, the last gets 1."""
-    total = n * (n + 1) / 2
-    return [(n - i) / total * 100 for i in range(n)]
+STAR_LABELS = {1: "★", 2: "★★", 3: "★★★"}
 
 
 def hand():
@@ -83,26 +71,28 @@ def hand():
     return st.session_state["hand"]
 
 
+def stars(k):
+    return st.session_state.get(f"star_{k}", 1)
+
+
 def toggle_card(k):
     h = hand()
     if k in h:
         h.remove(k)
     elif len(h) < MAX_HAND:
         h.append(k)
+        st.session_state[f"star_{k}"] = 1
         st.session_state["just_played"] = True
     else:
         st.session_state["hand_full"] = True
 
 
-def move_up(k):
-    h = hand()
-    i = h.index(k)
-    if i > 0:
-        h[i - 1], h[i] = h[i], h[i - 1]
-
-
-def use_starter(name):
-    st.session_state["hand"] = [k for k in STARTERS[name] if k in AVAILABLE]
+def random_hand():
+    picks = random.sample([k for k in AVAILABLE if k != "family"], 4)  # Family needs a county, so you add it yourself
+    st.session_state["hand"] = picks
+    for k in AVAILABLE:
+        st.session_state[f"star_{k}"] = 1
+    st.session_state["just_played"] = True
 
 
 def clear_hand():
@@ -118,7 +108,7 @@ REGIONS = {
 STATE_REGION = {s: r for r, states in REGIONS.items() for s in states.split()}
 NO_LIMIT = "No limit"
 RENT_STEPS = [800, 1000, 1200, 1400, 1600, 1800, 2000, 2500, 3000, NO_LIMIT]
-POP_STEPS = [0, 10_000, 25_000, 50_000, 100_000, 250_000, 500_000, 1_000_000]
+POP_STEPS = [0, 10_000, 25_000, 50_000, 100_000, 250_000, 500_000, 1_000_000, 2_500_000, NO_LIMIT]
 AIRPORT_STEPS = [10, 25, 50, 100, NO_LIMIT]
 FAMILY_STEPS = [50, 100, 250, 500, 1000, NO_LIMIT]
 MIN_DECK = 10
@@ -126,19 +116,25 @@ MIN_DECK = 10
 # ---------- state that must survive moving between pages ----------
 DEFAULTS = {"temp_range": (55, 80), "rain_target": 40, "family_label": "None",
             "areas": AREA_TYPES[:2], "sound_on": True, "pack_sig": None,
-            "regions": list(REGIONS), "max_rent": NO_LIMIT, "min_pop": 0, "max_airport": NO_LIMIT,
+            "regions": list(REGIONS), "max_rent": NO_LIMIT, "pop_range": (0, NO_LIMIT), "max_airport": NO_LIMIT,
             "max_family": NO_LIMIT, "min_comfy": 0}
 for key, val in DEFAULTS.items():
     if key not in st.session_state:
         st.session_state[key] = val
     else:
         st.session_state[key] = st.session_state[key]  # keeps widget values across pages
+for key in [k for k in st.session_state.keys() if str(k).startswith("star_")]:
+    st.session_state[key] = st.session_state[key]
+_pr = st.session_state["pop_range"]
+if not (isinstance(_pr, (tuple, list)) and len(_pr) == 2):
+    st.session_state["pop_range"] = (0, NO_LIMIT)  # repair a value saved by an older version of the page
 
 
 def points():
-    """Weight of each factor in percent, from its slot in the hand."""
+    """Weight of each factor in percent: its stars divided by all the stars in the hand."""
     h = hand()
-    w = dict(zip(h, rank_weights(len(h)))) if len(h) >= MIN_HAND else {}
+    total = sum(stars(k) for k in h)
+    w = {k: stars(k) / total * 100 for k in h} if len(h) >= MIN_HAND else {}
     return {k: w.get(k, 0.0) for k in AVAILABLE}
 
 
@@ -169,6 +165,14 @@ def deck_problems():
     return probs
 
 
+def fmt_pop(v):
+    if v == NO_LIMIT:
+        return "no limit"
+    if v >= 1_000_000:
+        return f"{v / 1_000_000:g} million"
+    return f"{v:,}"
+
+
 def screen():
     """Apply the deal-breakers in order. Returns the counties left and the count after each step."""
     ss = st.session_state
@@ -186,8 +190,13 @@ def screen():
     cut("Kinds of county", COUNTIES["area_type"].isin(ss["areas"]))
     if len(ss["regions"]) < len(REGIONS):
         cut("Regions", COUNTIES["USPS"].map(STATE_REGION).isin(ss["regions"]))
-    if ss["min_pop"] > 0:
-        cut(f"At least {ss['min_pop']:,} people", COUNTIES["POPESTIMATE2024"] >= ss["min_pop"])
+    lo, hi = ss["pop_range"]
+    if lo != 0 or hi != NO_LIMIT:
+        pop = COUNTIES["POPESTIMATE2024"]
+        mask = pop >= lo if hi == NO_LIMIT else (pop >= lo) & (pop <= hi)
+        label = (f"Population {fmt_pop(lo)} or more" if hi == NO_LIMIT else
+                 f"Population up to {fmt_pop(hi)}" if lo == 0 else f"Population {fmt_pop(lo)} to {fmt_pop(hi)}")
+        cut(label, mask)
     if ss["max_rent"] != NO_LIMIT:
         cut(f"Rent ${ss['max_rent']:,} or less", COUNTIES["rent_2026_09"] <= ss["max_rent"])
     if ss["max_airport"] != NO_LIMIT:
@@ -240,7 +249,9 @@ h1, h2, h3, .cc-title { font-family: 'Bungee', cursive !important; letter-spacin
 .cc-power b { font-family: 'Bungee', cursive; font-size: 34px; color: var(--rc); }
 .cc-power span { font-size: 12px; color: #b9b3a6; }
 .cc-type { font-size: 12px; font-weight: 800; color: #101624; background: #F3EFE6; padding: 1px 8px; border-radius: 6px; }
-.cc-stat { display: grid; grid-template-columns: 22px 84px 1fr 30px; align-items: center; gap: 4px; font-size: 12px; margin: 3px 0; }
+.cc-stat { display: grid; grid-template-columns: 22px 1fr auto; align-items: center; column-gap: 4px; font-size: 12px; margin: 4px 0; }
+.cc-stat .cc-bar { grid-column: 2 / 4; margin-top: 2px; }
+.cc-num { color: #fff; font-size: 12px; }
 .cc-bar { height: 7px; background: #2b3550; border-radius: 4px; overflow: hidden; }
 .cc-bar i { display: block; height: 7px; background: linear-gradient(90deg, #36c28e, #9be15d); border-radius: 4px; }
 .cc-val { grid-column: 2 / 5; font-size: 11px; color: #9c9688; margin: -2px 0 2px; }
@@ -284,9 +295,10 @@ def card_html(row, keys, n, delay=0.0, big=False):
     stats = ""
     for k in keys:
         p = row[f"pct_{k}"]
-        stats += (f'<div class="cc-stat"><span>{FACTORS[k]["icon"]}</span><span>{FACTORS[k]["name"]}</span>'
-                  f'<div class="cc-bar"><i style="width:{p:.0f}%"></i></div><b>{p:.0f}</b>'
-                  f'<span></span><span class="cc-val">{fmt_value(k, row[f"val_{k}"])}</span></div>')
+        stats += (f'<div class="cc-stat" title="Better than {p:.0f} percent of the counties in your deck">'
+                  f'<span>{FACTORS[k]["icon"]}</span><span>{FACTORS[k]["name"]}</span>'
+                  f'<b class="cc-num">{fmt_value(k, row[f"val_{k}"])}</b>'
+                  f'<div class="cc-bar"><i style="width:{p:.0f}%"></i></div></div>')
     area = row["metro_area"] if isinstance(row["metro_area"], str) else "Rural county"
     pop = f"{row['POPESTIMATE2024']:,.0f} people"
     return (f'<div class="cc-card {row["rarity"]}{" big" if big else ""}" style="--rc:{rc};--d:{delay}s">'
@@ -343,51 +355,47 @@ def page_deck():
 
     h = hand()
     st.subheader("1. Draft your hand")
-    st.caption("Tap a card to add it. Pick the one that matters most first. Tap it again to put it back.")
-    sc = st.columns(len(STARTERS) + 1)
-    sc[0].markdown("**Or grab a starter:**")
-    for col, name in zip(sc[1:], STARTERS):
-        col.button(name, on_click=use_starter, args=(name,), width="stretch",
-                   help=" then ".join(FACTORS[k]["name"] for k in STARTERS[name] if k in FACTORS))
+    st.caption("Tap a card to add it and tap it again to put it back. The order does not matter.")
+    st.button("🎲 Deal me a random hand", on_click=random_hand)
 
     grid = st.columns(3)
     for i, k in enumerate(AVAILABLE):
         with grid[i % 3]:
-            slot = SLOT_NAMES[h.index(k)] if k in h else None
+            slot = "✓ In hand" if k in h else None
             st.markdown(factor_card_html(k, (i % 3) * 0.12, slot), unsafe_allow_html=True)
-            label = f"✓ In your hand ({slot}), tap to remove" if slot else f"Add {FACTORS[k]['name']}"
+            label = "✓ In your hand, tap to remove" if slot else f"Add {FACTORS[k]['name']}"
             st.button(label, key=f"pick_{k}", on_click=toggle_card, args=(k,), width="stretch",
                       type="secondary" if slot else "primary")
 
-    st.subheader("2. Your hand")
+    st.subheader("2. Star the cards that matter more")
     if not h:
-        st.info(f"Your hand is empty. Pick {MIN_HAND} to {MAX_HAND} cards above.")
+        st.info(f"Your hand is empty. Pick {MIN_HAND} to {MAX_HAND} cards above, or deal a random hand.")
     else:
-        weights = rank_weights(len(h))
-        for i, (k, w) in enumerate(zip(h, weights)):
-            c1, c2, c3, c4 = st.columns([1, 5, 2, 1])
-            c1.markdown(f"**{SLOT_NAMES[i]}**")
-            c2.markdown(f"{FACTORS[k]['icon']} **{FACTORS[k]['name']}**")
-            c3.markdown(f"weight **{w:.0f}%**" if len(h) >= MIN_HAND else "weight set at 3 cards")
-            if i > 0:
-                c4.button("⬆", key=f"up_{k}", on_click=move_up, args=(k,), help="Move up one slot")
+        st.caption("Every card starts at one star, so they all count the same. Give a card two or three stars "
+                   "to make it count more.")
+        pts = points()
+        for k in h:
+            c1, c2, c3 = st.columns([4, 4, 2])
+            c1.markdown(f"{FACTORS[k]['icon']} **{FACTORS[k]['name']}**")
+            c2.radio(f"Stars for {FACTORS[k]['name']}", [1, 2, 3], key=f"star_{k}", horizontal=True,
+                     format_func=STAR_LABELS.get, label_visibility="collapsed")
+            c3.markdown(f"weight **{pts[k]:.0f}%**" if len(h) >= MIN_HAND else "pick 3 to see weights")
         st.button("Clear hand", on_click=clear_hand)
 
     if len(h) >= MIN_HAND:
         pts = points()
-        wt = pd.DataFrame({"Slot": SLOT_NAMES[:len(h)],
-                           "Card": [f"{FACTORS[k]['icon']} {FACTORS[k]['name']}" for k in h],
+        wt = pd.DataFrame({"Card": [f"{FACTORS[k]['icon']} {FACTORS[k]['name']}" for k in h],
+                           "Stars": [stars(k) for k in h],
                            "Weight (percent of the fit score)": [pts[k] for k in h]})
+        wt = wt.sort_values("Weight (percent of the fit score)", ascending=False)
         fig = px.bar(wt, x="Weight (percent of the fit score)", y="Card", orientation="h", text_auto=".0f",
                      title="How much each card counts in your fit score", color_discrete_sequence=["#F2B544"])
         fig.update_xaxes(range=[0, 100], title="Weight (percent)")
         fig.update_yaxes(title=None, autorange="reversed")
         st.plotly_chart(dark(fig, 260), width="stretch")
-        n = len(h)
-        shares = " + ".join(str(n - i) for i in range(n))
-        st.caption(f"With {n} cards the 1st card gets {n} shares and the last gets 1, out of {shares} = "
-                   f"{int(n * (n + 1) / 2)} shares. Weight = a card's shares ÷ {int(n * (n + 1) / 2)}. "
-                   "Cards left out of your hand count 0 percent.")
+        total = sum(stars(k) for k in h)
+        st.caption(f"Weight = a card's stars ÷ all the stars in your hand ({total}). Cards left out of your hand "
+                   "count 0 percent.")
 
     st.subheader("3. Set your deal-breakers")
     st.caption("A deal-breaker takes a county out of your deck completely, before any ranking happens.")
@@ -398,8 +406,9 @@ def page_deck():
         st.multiselect("🗺️ Regions", list(REGIONS), key="regions", help="Census Bureau regions")
         st.multiselect("🏙️ Kinds of county", AREA_TYPES, key="areas",
                        help="Metropolitan areas have a city of 50,000 or more. Micropolitan areas have a town of 10,000 to 50,000.")
-        st.select_slider("👥 County population at least", POP_STEPS, key="min_pop",
-                         format_func=lambda v: "Any size" if v == 0 else f"{v:,}")
+        st.select_slider("👥 County population (drag both ends)", POP_STEPS, key="pop_range",
+                         format_func=lambda v: "No limit" if v == NO_LIMIT else ("0" if v == 0 else fmt_pop(v)),
+                         help="Drag the right end down for small towns, or the left end up for big cities. For small towns, add Rural to Kinds of county too.")
     with c2:
         st.select_slider("🏠 Most rent you would pay (per month)", RENT_STEPS, key="max_rent", format_func=fmt_money)
         st.select_slider("✈️ Airline airport within", AIRPORT_STEPS, key="max_airport", format_func=fmt_miles)
@@ -498,29 +507,8 @@ def page_pack():
         ss["pack_seed"] = random.randrange(10**9)
     st.button("🎁 Rip another pack", on_click=another, type="primary", width="stretch")
 
-    st.subheader("Full standings")
-    show = deck.head(50).copy()
-    table = pd.DataFrame({
-        "Rank": show["rank"], "County": show["NAME"], "State": show["USPS"],
-        "Fit power (0 to 100)": show["fit"].round(1), "Rarity": show["rarity"], "Type": show["card_type"]})
-    for k in keys:
-        table[f"{FACTORS[k]['name']} ({FACTORS[k]['unit']})"] = show[f"val_{k}"].round(1)
-    st.dataframe(table, hide_index=True, width="stretch", height=420,
-                 column_config={"Fit power (0 to 100)": st.column_config.ProgressColumn(
-                     min_value=0, max_value=100, format="%.1f")})
-    st.caption(f"The top 50 of the {n:,} counties in your deck. Fit power is the weighted average of each "
-               "county's percentile scores, using your weights. Values are the raw factor values with their units.")
-    full = deck[["rank", "NAME", "state_name", "fit", "rarity", "card_type"] + [f"val_{k}" for k in keys]]
-    st.download_button("Download the full ranking (CSV)", full.to_csv(index=False), "county_clash_ranking.csv")
-
-    top = deck.head(10).iloc[::-1]
-    fig = px.bar(top, x="fit", y="label", orientation="h", color="rarity", color_discrete_map=RARITY_COLORS,
-                 text=top["fit"].round(1), title="Top 10 counties by fit power",
-                 labels={"rarity": "Rarity", "label": "County"})
-    fig.update_xaxes(range=[0, 100], title="Fit power (0 to 100)")
-    fig.update_yaxes(title=None)
-    st.plotly_chart(dark(fig), width="stretch")
-
+    st.caption("Want the full ranking? It is on the Leaderboard and map page.")
+    st.page_link(PAGES["stats"], label="See the leaderboard", icon="🏆")
 
 
 # ---------- page 3: battle (comparison) ----------
@@ -550,36 +538,108 @@ def page_battle():
         show_cards(deck[deck["label"] == b], keys, n, big=True, stagger=0)
 
     pts = points()
-    rows, wins_a, wins_b = [], 0, 0
-    for k in keys:
-        pa, pb = ra[f"pct_{k}"], rb[f"pct_{k}"]
-        winner = a if pa > pb else b if pb > pa else "Tie"
-        wins_a += winner == a
-        wins_b += winner == b
-        rows.append({"Round": f"{FACTORS[k]['icon']} {FACTORS[k]['name']}", "Weight": pts[k] / 100,
-                     a: fmt_value(k, ra[f"val_{k}"]), b: fmt_value(k, rb[f"val_{k}"]),
-                     f"{a} score": round(pa, 1), f"{b} score": round(pb, 1), "Round winner": winner})
+    prf = prefs()
     champ = a if ra["fit"] > rb["fit"] else b
-    st.subheader(f"🏆 {champ} wins, {max(ra['fit'], rb['fit']):.1f} to {min(ra['fit'], rb['fit']):.1f} in fit power")
-    st.caption(f"{a} took {wins_a} rounds and {b} took {wins_b}. The battle is decided by fit power, so a heavily "
-               "weighted round counts for more than a light one.")
     if st.session_state.get("last_battle") != (a, b):
         st.session_state["last_battle"] = (a, b)
         play("win.wav")
-    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch",
-                 column_config={"Weight": st.column_config.NumberColumn(format="percent")})
-    st.caption("Scores are percentile scores from 0 to 100 among the counties in your deck (100 is the best county). "
-               "The two county columns show the raw values with their units.")
+    short_a, short_b = a.split(",")[0], b.split(",")[0]
 
-    long = pd.DataFrame([{"Factor": FACTORS[k]["name"], "County": lab, "Percentile score": row[f"pct_{k}"]}
-                         for k in keys for lab, row in [(a, ra), (b, rb)]])
-    fig = px.bar(long, x="Percentile score", y="Factor", color="County", barmode="group", orientation="h",
-                 title="Round by round: percentile score on each factor", color_discrete_sequence=["#F2B544", "#5AB0FF"])
-    fig.update_xaxes(range=[0, 100], title="Percentile score (0 to 100, higher is better)")
-    fig.update_yaxes(title=None, autorange="reversed")
-    st.plotly_chart(dark(fig), width="stretch")
+    st.subheader("Round by round")
+    wins = {a: 0, b: 0}
+    for k in keys:
+        va, vb = ra[f"val_{k}"], rb[f"val_{k}"]
+        pa, pb = ra[f"pct_{k}"], rb[f"pct_{k}"]
+        f = FACTORS[k]
+        if abs(pa - pb) < 1e-9:
+            verdict = "It's a tie."
+        else:
+            w, vw, vl = (a, va, vb) if pa > pb else (b, vb, va)
+            wins[w] += 1
+            gap = abs(vw - vl)
+            target = prf["rain_target"]
+            phrases = {
+                "rent": f"is ${gap:,.0f} a month cheaper",
+                "afford": f"takes {gap:.1f} points less of a typical income for rent",
+                "jobs": f"grew jobs {gap:.1f} points faster from 2018 to 2023",
+                "safety": f"had {gap:.0f} fewer federal disaster{'' if round(gap) == 1 else 's'} since 2015",
+                "momentum": f"pulls in {gap:.1f} more net movers per 1,000 residents",
+                "weather": f"has {gap:.0f} more comfortable month{'s' if gap != 1 else ''} a year",
+                "rain": f"is {abs(abs(vl - target) - abs(vw - target)):.0f} inches closer to your ideal of {target} inches",
+                "airport": f"is {gap:.0f} mile{'' if round(gap) == 1 else 's'} closer to an airline airport",
+                "family": f"is {gap:,.0f} mile{'' if round(gap) == 1 else 's'} closer to family",
+            }
+            verdict = f"**{w.split(',')[0]}** {phrases[k]}."
+        line = (f"{f['icon']} **{f['name']}** ({pts[k]:.0f}% of your score) · "
+                f"{short_a}: {fmt_value(k, va)} vs {short_b}: {fmt_value(k, vb)} → {verdict}")
+        st.markdown(line.replace("$", "\\$"))  # a plain $ would be read as a math formula
+    st.subheader(f"🏆 {champ} wins, {max(ra['fit'], rb['fit']):.1f} to {min(ra['fit'], rb['fit']):.1f} in fit power")
+    st.caption(f"{a} took {wins[a]} rounds and {b} took {wins[b]}. The winner is the county with the higher fit power, "
+               "so a round with more stars counts for more.")
 
+    st.subheader("Tale of the tape")
     rh = load_rent_history()
+
+    def rent_change(geoid):
+        s = rh[rh["GEOID"] == geoid].set_index("month")["rent"]
+        try:
+            return (s[pd.Timestamp("2026-09-30")] / s[pd.Timestamp("2025-09-30")] - 1) * 100
+        except KeyError:
+            return np.nan
+
+    def months_in_range(row):
+        lo, hi = prf["temp_range"]
+        return int(sum(lo <= row[c] <= hi for c in scoring.MONTH_COLS))
+
+    def fam_miles(row):
+        if prf["family_latlon"] is None:
+            return "pick a family county to see"
+        return f"{scoring.haversine_miles(row['lat'], row['lon'], *prf['family_latlon']):,.0f} miles"
+
+    def fact_rows(row):
+        rc = rent_change(row["GEOID"])
+        area = row["metro_area"] if isinstance(row["metro_area"], str) else "Rural county, outside any metro area"
+        return [
+            ("👥 Population, 2024", f"{row['POPESTIMATE2024']:,.0f} people"),
+            ("🏙️ Area", area),
+            ("🏠 Typical rent, September 2026", f"${row['rent_2026_09']:,.0f} per month"),
+            ("🏠 Rent change over the last 12 months", "not published" if pd.isna(rc) else f"{rc:+.1f}%"),
+            ("💵 Median household income, 2022", f"${row['income_2022']:,.0f} per year"),
+            ("💰 A year of rent as a share of income", f"{row['rent_share_pct']:.1f}%"),
+            ("📊 Unemployment rate, 2023", f"{row['unemp_rate_2023']:.1f}%"),
+            ("📈 Change in employed residents, 2018 to 2023", f"{row['job_growth_2018_2023']:+.1f}%"),
+            ("🚀 Net movers from other counties, 2024",
+             f"{row['DOMESTICMIG2024']:+,.0f} people ({row['migration_per_1000']:+.1f} per 1,000)"),
+            ("🛡️ Federal disasters since 2015, not counting COVID-19", f"{row['distinct_disasters_non_covid']:.0f}"),
+            ("☀️ Average July temperature, 2015 to 2024", f"{row['tavg_07']:.0f} °F"),
+            ("❄️ Average January temperature, 2015 to 2024", f"{row['tavg_01']:.0f} °F"),
+            (f"☀️ Months between {prf['temp_range'][0]} and {prf['temp_range'][1]} °F", f"{months_in_range(row)} of 12"),
+            ("🌧️ Rain and snow per year, 2015 to 2024", f"{row['precip_in_year']:.0f} inches"),
+            ("✈️ Nearest airline airport",
+             f"{row['airport_name']} ({row['airport_code']}), {row['airport_miles']:.0f} miles"),
+            ("👨‍👩‍👧 Distance to family", fam_miles(row)),
+        ]
+    fa, fb = fact_rows(ra), fact_rows(rb)
+    tape = pd.DataFrame({"Fact": [x[0] for x in fa], a: [x[1] for x in fa], b: [x[1] for x in fb]})
+    st.dataframe(tape, hide_index=True, width="stretch", height=600)
+    st.caption("Sources: Census Bureau (population 2024, metro areas 2023), Zillow (rent), USDA ERS (income 2022, "
+               "jobs 2018 to 2023), FEMA (disasters), NOAA nClimDiv (weather 2015 to 2024), OurAirports (airports). "
+               "Distances are straight lines between county centers.")
+
+    month_names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    temps = pd.DataFrame([{"Month": m, "County": lab, "Average temperature (°F)": row[f"tavg_{i:02d}"]}
+                          for lab, row in [(a, ra), (b, rb)] for i, m in enumerate(month_names, start=1)])
+    fig = px.line(temps, x="Month", y="Average temperature (°F)", color="County", markers=True,
+                  title="A year of weather: average temperature by month, 2015 to 2024",
+                  color_discrete_sequence=["#F2B544", "#5AB0FF"])
+    lo, hi = prf["temp_range"]
+    fig.add_hrect(y0=lo, y1=hi, fillcolor="#36c28e", opacity=0.12, line_width=0,
+                  annotation_text="your comfortable range", annotation_position="top left")
+    fig.update_yaxes(title="Average temperature (°F)")
+    fig.update_xaxes(title="Month")
+    st.plotly_chart(dark(fig), width="stretch")
+    st.caption("Source: NOAA nClimDiv county average temperature, monthly averages over 2015 to 2024.")
+
     sub = rh[rh["GEOID"].isin([ra["GEOID"], rb["GEOID"]])].merge(deck[["GEOID", "label"]], on="GEOID")
     fig = px.line(sub, x="month", y="rent", color="label", title="Typical monthly rent, January 2015 to September 2026",
                   color_discrete_sequence=["#F2B544", "#5AB0FF"])
@@ -589,6 +649,21 @@ def page_battle():
     st.plotly_chart(dark(fig), width="stretch")
     st.caption("Source: Zillow Observed Rent Index by county. A gap in a line is a month with no published rent.")
 
+    with st.expander("See the math behind the rounds"):
+        rows = [{"Round": f"{FACTORS[k]['icon']} {FACTORS[k]['name']}", "Weight": pts[k] / 100,
+                 f"{a} score": round(ra[f"pct_{k}"], 1), f"{b} score": round(rb[f"pct_{k}"], 1)} for k in keys]
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch",
+                     column_config={"Weight": st.column_config.NumberColumn(format="percent")})
+        st.caption("Scores are percentile scores from 0 to 100 among the counties in your deck (100 is the best). "
+                   "Fit power = the sum of weight × score.")
+        long = pd.DataFrame([{"Factor": FACTORS[k]["name"], "County": lab, "Percentile score": row[f"pct_{k}"]}
+                             for k in keys for lab, row in [(a, ra), (b, rb)]])
+        fig = px.bar(long, x="Percentile score", y="Factor", color="County", barmode="group", orientation="h",
+                     title="Percentile score on each factor", color_discrete_sequence=["#F2B544", "#5AB0FF"])
+        fig.update_xaxes(range=[0, 100], title="Percentile score (0 to 100, higher is better)")
+        fig.update_yaxes(title=None, autorange="reversed")
+        st.plotly_chart(dark(fig), width="stretch")
+
 
 # ---------- page 4: stats and map ----------
 def page_stats():
@@ -596,7 +671,30 @@ def page_stats():
     deck, info = current_deck()
     keys = active_keys()
     n = info["n"]
-    st.title("Stats and map")
+    st.title("Leaderboard and map")
+    st.subheader("🏆 Leaderboard")
+    show = deck.head(50).copy()
+    table = pd.DataFrame({
+        "Rank": show["rank"], "County": show["NAME"], "State": show["USPS"],
+        "Fit power (0 to 100)": show["fit"].round(1), "Rarity": show["rarity"], "Type": show["card_type"]})
+    for k in keys:
+        table[f"{FACTORS[k]['name']} ({FACTORS[k]['unit']})"] = show[f"val_{k}"].round(1)
+    st.dataframe(table, hide_index=True, width="stretch", height=420,
+                 column_config={"Fit power (0 to 100)": st.column_config.ProgressColumn(
+                     min_value=0, max_value=100, format="%.1f")})
+    st.caption(f"The top 50 of the {n:,} counties in your deck, sorted by fit power. Fit power is the weighted average "
+               "of each county's percentile scores, using your weights. Values are the raw factor values with their units.")
+    full = deck[["rank", "NAME", "state_name", "fit", "rarity", "card_type"] + [f"val_{k}" for k in keys]]
+    st.download_button("Download the full ranking (CSV)", full.to_csv(index=False), "county_clash_ranking.csv")
+
+    top = deck.head(10).iloc[::-1]
+    fig = px.bar(top, x="fit", y="label", orientation="h", color="rarity", color_discrete_map=RARITY_COLORS,
+                 text=top["fit"].round(1), title="Top 10 counties by fit power",
+                 labels={"rarity": "Rarity", "label": "County"})
+    fig.update_xaxes(range=[0, 100], title="Fit power (0 to 100)")
+    fig.update_yaxes(title=None)
+    st.plotly_chart(dark(fig), width="stretch")
+
     fig = px.scatter_geo(deck, lat="lat", lon="lon", color="fit", scope="usa", hover_name="label",
                          hover_data={"fit": ":.1f", "rank": True, "rarity": True, "lat": False, "lon": False},
                          color_continuous_scale="Viridis", range_color=[0, 100],
@@ -675,15 +773,15 @@ Every factor is a stat on the card. Your power points decide how much each stat 
                "79.4 °F, and Northwest Arkansas National Airport (XNA) 4.8 miles from the county center.")
 
     st.subheader("How your hand becomes weights")
-    st.markdown("You draft a hand of 3 to 5 factor cards, with the one that matters most first. The order sets "
-                "the weights. With n cards, the 1st card gets n shares, the 2nd gets n − 1, and so on down to 1 share "
-                "for the last card. A card's **weight** is its shares divided by all the shares, so with 4 cards the "
-                "weights are 40, 30, 20 and 10 percent. Cards left out of your hand count 0 percent. The Draft your "
-                "hand page shows the weight each card received.")
+    st.markdown("You draft a hand of 3 to 5 factor cards, in any order. Every card starts with one star, and you can "
+                "give a card two or three stars to make it count more. A card's **weight** is its stars divided by all "
+                "the stars in your hand. With four cards at one star each, every card counts 25 percent. Give one of "
+                "them three stars and it counts 50 percent while the other three count about 17 percent each. Cards "
+                "left out of your hand count 0 percent. The Draft your hand page shows the weight each card received.")
 
     st.subheader("Deal-breakers")
     st.markdown("Deal-breakers are a screen applied before any ranking. A county that fails one (outside your "
-                "regions, below your population floor, above your rent limit, too far from an airline airport, too far "
+                "regions, outside your population range, above your rent limit, too far from an airline airport, too far "
                 "from family, or with too few comfortable months) leaves the deck completely. The percentile scores "
                 "and the fit power are then computed among the counties that are left, so a county's scores can "
                 "change when you change a deal-breaker. The funnel chart on the first page shows how many counties "
@@ -704,9 +802,9 @@ Every factor is a stat on the card. Your power points decide how much each stat 
    The Legendary in your first pack is always your #1 county. In every later pack each card is a random pull
    from its tier. The full standings under the pack are the actual ranking.
 6. **Card type.** A card's type comes from its best stat among the factors you gave points to,
-   such as Thrifty for rent or Booming for job growth.
-7. **Battle.** Each round compares the two counties' percentile scores on one factor. The overall winner is the
-   county with the higher fit power.
+   such as Thrifty for rent or Booming for job growth. The bar under each stat shows where the county stands among the counties in your deck.
+7. **Battle.** Each round compares the two counties on one factor in plain terms, such as dollars of rent or miles
+   to an airport. The overall winner is the county with the higher fit power.
 """)
     probs = deck_problems()
     if not probs:
@@ -760,7 +858,7 @@ PAGES = {
     "deck": st.Page(page_deck, title="Draft your hand", icon="🃏", url_path="deck", default=True),
     "pack": st.Page(page_pack, title="Open your pack", icon="🎁", url_path="pack"),
     "battle": st.Page(page_battle, title="Battle", icon="⚔️", url_path="battle"),
-    "stats": st.Page(page_stats, title="Stats and map", icon="🗺️", url_path="stats"),
+    "stats": st.Page(page_stats, title="Leaderboard and map", icon="🗺️", url_path="leaderboard"),
     "rules": st.Page(page_rules, title="How this works", icon="📖", url_path="how-this-works"),
 }
 nav = st.navigation(list(PAGES.values()), position="top")

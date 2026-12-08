@@ -1,7 +1,7 @@
 # County Clash: where should a finance graduate live?
 
 County Clash is a trading card game that ranks US counties by how well each one fits what you care about.
-Draft a hand of the 3 to 5 factor cards you care about most, rip open a pack of counties, and battle any two of them head to head.
+Draft a hand of 3 to 5 factor cards, star the ones that matter most, set your deal-breakers, rip open a pack of counties, and battle any two of them head to head.
 
 Built with Streamlit for the capstone of FINN 43203, Financial Data Analytics I, at the Sam M. Walton College
 of Business, University of Arkansas.
@@ -10,10 +10,10 @@ of Business, University of Arkansas.
 
 | Page | What happens there |
 |---|---|
-| Draft your hand | Pick 3 to 5 factor cards in order of importance. The order becomes the weights (with 4 cards, 40, 30, 20 and 10 percent), shown on the page and in a chart. |
-| Open your pack | The counties are ranked by fit power. The top five flip over as cards, with the full standings below. |
-| Battle | Pick any two counties. Each factor is one round, and fit power decides the winner. Includes a rent history chart. |
-| Stats and map | A US map of fit power, the spread of scores, and what each factor adds to the top 10. |
+| Draft your hand | Pick 3 to 5 factor cards and give each 1 to 3 stars. Weight = a card's stars divided by all the stars. Then set deal-breakers (region, population range, rent limit, airport distance, family distance, comfortable months) and watch the deck narrow. |
+| Open your pack | Drag across the pack to rip it, then flip and swipe through 7 cards: 3 Common, 2 Rare, 1 Epic and your Legendary #1 match. |
+| Battle | Pick any two counties. Each round compares them in plain terms (dollars, miles, months), with a tale of the tape, a year of weather and rent history. Fit power decides the winner. |
+| Leaderboard and map | The ranking table of the top 50, a CSV download, a US map of fit power, and what each factor adds to the top 10. |
 | How this works | The rulebook: every source and its date, how points become weights, the fit score formula, and the caveats. |
 
 ## The factors
