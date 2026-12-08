@@ -28,7 +28,8 @@ AREA_TYPES = ["Metropolitan", "Micropolitan", "Rural (outside any area)"]
 
 # ---------- data ----------
 @st.cache_data
-def load_counties():
+def load_counties(version):
+    """version is the file's modified time, so the cache refreshes when the data file is rebuilt."""
     df = pd.read_csv(os.path.join(HERE, "app_data", "counties.csv"), dtype={"GEOID": str})
     df["label"] = df["NAME"] + ", " + df["USPS"]
     return df
@@ -47,7 +48,7 @@ def sound_b64(name):
         return base64.b64encode(f.read()).decode()
 
 
-COUNTIES = load_counties()
+COUNTIES = load_counties(os.path.getmtime(os.path.join(HERE, "app_data", "counties.csv")))
 
 
 def available_factors():
@@ -114,12 +115,15 @@ POP_STEPS = [0, 10_000, 25_000, 50_000, 100_000, 250_000, 500_000, 1_000_000, 2_
 AIRPORT_STEPS = [10, 25, 50, 100, NO_LIMIT]
 FAMILY_STEPS = [50, 100, 250, 500, 1000, NO_LIMIT]
 MIN_DECK = 10
+DISASTER_TYPES = {"Tornadoes": ("dis_tornado", "🌪️"), "Hurricanes": ("dis_hurricane", "🌀"),
+                  "Floods": ("dis_flood", "🌊"), "Wildfires": ("dis_wildfire", "🔥"),
+                  "Winter storms": ("dis_winter", "❄️")}
 
 # ---------- state that must survive moving between pages ----------
 DEFAULTS = {"temp_range": (55, 80), "rain_target": 40, "family_label": "None",
             "areas": AREA_TYPES[:2], "sound_on": True, "pack_sig": None,
             "regions": list(REGIONS), "max_rent": NO_LIMIT, "pop_range": (0, NO_LIMIT), "max_airport": NO_LIMIT,
-            "max_family": NO_LIMIT, "min_comfy": 0}
+            "max_family": NO_LIMIT, "min_comfy": 0, "avoid_types": []}
 for key, val in DEFAULTS.items():
     if key not in st.session_state:
         st.session_state[key] = val
@@ -201,6 +205,9 @@ def screen():
         cut(label, mask)
     if ss["max_rent"] != NO_LIMIT:
         cut(f"Rent ${ss['max_rent']:,} or less", COUNTIES["rent_2026_09"] <= ss["max_rent"])
+    for name in ss["avoid_types"]:
+        col, icon = DISASTER_TYPES[name]
+        cut(f"No {name.lower()} since 2015", COUNTIES[col] == 0)
     if ss["max_airport"] != NO_LIMIT:
         cut(f"Airport within {ss['max_airport']} miles", vals["airport"] <= ss["max_airport"])
     if "family" in h and "family" in vals and ss["max_family"] != NO_LIMIT:
@@ -419,6 +426,9 @@ def page_deck():
     with c2:
         st.select_slider("🏠 Most rent you would pay (per month)", RENT_STEPS, key="max_rent", format_func=fmt_money)
         st.select_slider("✈️ Airline airport within", AIRPORT_STEPS, key="max_airport", format_func=fmt_miles)
+        st.multiselect("🌪️ Avoid counties hit by (federal disasters since 2015)", list(DISASTER_TYPES), key="avoid_types",
+                       format_func=lambda t: f"{DISASTER_TYPES[t][1]} {t}",
+                       help="Removes every county that had at least one federally declared disaster of that kind since 2015.")
         if "family" in h:
             st.selectbox("👨‍👩‍👧 Where does your family live?", ["None"] + sorted(COUNTIES["label"]),
                          key="family_label", help="Type to search for a county.")
@@ -619,7 +629,8 @@ def page_battle():
             ("Unemployment rate, 2023", f"{row['unemp_rate_2023']:.1f}%"),
             ("Job growth, 2018 to 2023", f"{row['job_growth_2018_2023']:+.1f}%"),
             ("Net movers per 1,000, 2024", f"{row['migration_per_1000']:+.1f}"),
-            ("Federal disasters since 2015", f"{row['distinct_disasters_non_covid']:.0f}"),
+            ("Federal disasters since 2015", f"{row['distinct_disasters_non_covid']:.0f} (" + " ".join(
+                f"{icon}{row[col]}" for col, icon in DISASTER_TYPES.values()) + ")"),
             (f"Months between {prf['temp_range'][0]} and {prf['temp_range'][1]} °F", f"{months_in_range(row)} of 12"),
             ("Average July / January temperature", f"{row['tavg_07']:.0f} / {row['tavg_01']:.0f} °F"),
             ("Rain and snow per year", f"{row['precip_in_year']:.0f} in"),
@@ -690,6 +701,7 @@ def page_battle():
             ("🚀 Net movers from other counties, 2024",
              f"{row['DOMESTICMIG2024']:+,.0f} people ({row['migration_per_1000']:+.1f} per 1,000)"),
             ("🛡️ Federal disasters since 2015, not counting COVID-19", f"{row['distinct_disasters_non_covid']:.0f}"),
+        ] + [(f"{icon} {name} disasters since 2015", f"{row[col]}") for name, (col, icon) in DISASTER_TYPES.items()] + [
             ("☀️ Average July temperature, 2015 to 2024", f"{row['tavg_07']:.0f} °F"),
             ("❄️ Average January temperature, 2015 to 2024", f"{row['tavg_01']:.0f} °F"),
             (f"☀️ Months between {prf['temp_range'][0]} and {prf['temp_range'][1]} °F", f"{months_in_range(row)} of 12"),
@@ -862,7 +874,7 @@ Every factor is a stat on the card. Your power points decide how much each stat 
     st.subheader("Deal-breakers")
     st.markdown("Deal-breakers are a screen applied before any ranking. A county that fails one (outside your "
                 "regions, outside your population range, above your rent limit, too far from an airline airport, too far "
-                "from family, or with too few comfortable months) leaves the deck completely. The percentile scores "
+                "from family, hit by a kind of disaster you want to avoid, or with too few comfortable months) leaves the deck completely. The percentile scores "
                 "and the fit power are then computed among the counties that are left, so a county's scores can "
                 "change when you change a deal-breaker. The funnel chart on the first page shows how many counties "
                 "each deal-breaker removed.")
@@ -925,6 +937,11 @@ Every factor is a stat on the card. Your power points decide how much each stat 
   vacation rentals and the income describes year-round residents, so the share can look extreme.
 - **Disaster risk** counts distinct federal disaster declarations since 2015. The COVID-19 declarations of 2020 named
   every county, so they are left out. A count of declarations is not the same as damage.
+- **Disaster types** come from FEMA's incident type and the declaration title, because FEMA files most tornadoes
+  as "Severe Storm" with "tornadoes" in the title. Tornadoes are any declaration typed Tornado or titled with
+  tornadoes. Hurricanes include tropical storms and typhoons. Floods include dam and levee breaks. Wildfires are
+  fires. Winter storms include snowstorms, ice storms and blizzards. One declaration can count in more than one
+  type, such as "severe storms, tornadoes, and flooding", so the types can add up to more than the total.
 - **Distances** to airports and family are straight lines between county centers, not driving distances.
 - **Percentiles show rank, not size.** A county one dollar cheaper than another can score a little higher. Look at the
   raw values on the card to see how big a difference really is.

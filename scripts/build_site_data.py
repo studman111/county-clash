@@ -111,11 +111,34 @@ if ap_files:
     print(f"  Benton County AR nearest airline airport: {b.airport_name} ({b.airport_code}), "
           f"{b.airport_miles:.1f} miles")
 
+# Disaster types: distinct FEMA disasters since 2015 by kind, one row per county (COVID-19 left out).
+# FEMA files most tornadoes as "Severe Storm" with TORNADOES in the title, so the title is checked too.
+fe = pd.read_csv(os.path.join(raw, "fema_disaster_declarations_2026-11-03.csv"), dtype=str)
+fe = fe[(fe["fipsCountyCode"].astype(int) != 0) & (fe["incidentType"] != "Biological")].copy()
+fe["GEOID"] = fe["fipsStateCode"].str.zfill(2) + fe["fipsCountyCode"].str.zfill(3)
+title = fe["declarationTitle"].fillna("").str.upper()
+kind = fe["incidentType"]
+TYPES = {
+    "dis_tornado": (kind == "Tornado") | title.str.contains("TORNADO"),
+    "dis_hurricane": kind.isin(["Hurricane", "Tropical Storm", "Typhoon", "Tropical Depression"])
+                     | title.str.contains("HURRICANE|TROPICAL STORM|TYPHOON"),
+    "dis_flood": kind.isin(["Flood", "Dam/Levee Break"]) | title.str.contains("FLOOD"),
+    "dis_wildfire": (kind == "Fire") | title.str.contains("FIRE"),
+    "dis_winter": kind.isin(["Winter Storm", "Severe Ice Storm", "Snowstorm"])
+                  | title.str.contains("WINTER|SNOW|ICE STORM|BLIZZARD"),
+}
+for col, mask in TYPES.items():
+    counts = fe[mask].groupby("GEOID")["disasterNumber"].nunique()
+    df[col] = df["GEOID"].map(counts).fillna(0).astype(int)  # 0 = searched FEMA and found none
+    print(f"  {col}: counties with at least one = {(df[col] > 0).sum()}")
+print("  Benton County AR disaster types:", df.loc[df.GEOID == "05007", list(TYPES)].iloc[0].to_dict())
+
 cols = ["GEOID", "USPS", "NAME", "state_name", "lat", "lon", "POPESTIMATE2024", "area_type", "metro_area",
         "rent_2026_09", "income_2022", "rent_share_pct", "unemp_rate_2023", "job_growth_2018_2023",
         "distinct_disasters_non_covid", "migration_per_1000", "DOMESTICMIG2024"]
 cols += [c for c in df.columns if c.startswith("tavg_")]
 cols += [c for c in ["precip_in_year", "airport_miles", "airport_name", "airport_code"] if c in df]
+cols += list(TYPES)
 site = df[cols]
 site.to_csv(os.path.join(out_dir, "counties.csv"), index=False)
 print("app_data/counties.csv:", site.shape)
