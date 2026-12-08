@@ -1,0 +1,13 @@
+# Raw downloads stay on this computer (the site reads app_data/ only)
+data_raw/
+notes/
+output/
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+.env
+secrets.toml
+.streamlit/secrets.toml
+# Large mortgage files from earlier weeks (GitHub rejects files over 100 MB)
+data_clean/hmda_*
