@@ -16,7 +16,7 @@ import streamlit.components.v1 as components
 import scoring
 from scoring import FACTORS
 from pack_component import pack_html
-from battle_component import battle_html
+from battle_fx import battle_html
 from html import escape as html_escape
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -409,7 +409,11 @@ def page_deck():
         st.multiselect("🗺️ Regions", list(REGIONS), key="regions", help="Census Bureau regions")
         st.multiselect("🏙️ Kinds of county", AREA_TYPES, key="areas",
                        help="Metropolitan areas have a city of 50,000 or more. Micropolitan areas have a town of 10,000 to 50,000.")
-        st.select_slider("👥 County population (drag both ends)", POP_STEPS, key="pop_range",
+        def save_pop():
+            st.session_state["pop_range"] = tuple(st.session_state["pop_w"])
+        # a range slider must be given its two-ended starting value, or Streamlit reads it as one handle
+        st.select_slider("👥 County population (drag both ends)", POP_STEPS, value=tuple(st.session_state["pop_range"]),
+                         key="pop_w", on_change=save_pop,
                          format_func=lambda v: "No limit" if v == NO_LIMIT else ("0" if v == 0 else fmt_pop(v)),
                          help="Drag the right end down for small towns, or the left end up for big cities. For small towns, add Rural to Kinds of county too.")
     with c2:
@@ -604,27 +608,66 @@ def page_battle():
 
     def fun_facts(row):
         rc = rent_change(row["GEOID"])
+        fam = "set a family county" if prf["family_latlon"] is None else \
+            f"{scoring.haversine_miles(row['lat'], row['lon'], *prf['family_latlon']):,.0f} mi"
         return [
             ("Population, 2024", f"{row['POPESTIMATE2024']:,.0f}"),
             ("Typical rent, Sept 2026", f"${row['rent_2026_09']:,.0f}/mo"),
             ("Rent change, last 12 months", "n/a" if pd.isna(rc) else f"{rc:+.1f}%"),
             ("Median household income, 2022", f"${row['income_2022']:,.0f}"),
+            ("Rent as a share of income", f"{row['rent_share_pct']:.1f}%"),
             ("Unemployment rate, 2023", f"{row['unemp_rate_2023']:.1f}%"),
-            ("Average July temperature", f"{row['tavg_07']:.0f} °F"),
-            ("Average January temperature", f"{row['tavg_01']:.0f} °F"),
+            ("Job growth, 2018 to 2023", f"{row['job_growth_2018_2023']:+.1f}%"),
+            ("Net movers per 1,000, 2024", f"{row['migration_per_1000']:+.1f}"),
+            ("Federal disasters since 2015", f"{row['distinct_disasters_non_covid']:.0f}"),
+            (f"Months between {prf['temp_range'][0]} and {prf['temp_range'][1]} °F", f"{months_in_range(row)} of 12"),
+            ("Average July / January temperature", f"{row['tavg_07']:.0f} / {row['tavg_01']:.0f} °F"),
             ("Rain and snow per year", f"{row['precip_in_year']:.0f} in"),
             ("Nearest airline airport", f"{row['airport_code']}, {row['airport_miles']:.0f} mi"),
+            ("Distance to family", fam),
         ]
+
+    def better_side(i):
+        """Which county wins each bonus fact: 'a', 'b' or None for facts with no better direction."""
+        rca, rcb = rent_change(ra["GEOID"]), rent_change(rb["GEOID"])
+        rules = [None, ("rent_2026_09", -1), "rentchg", ("income_2022", 1), ("rent_share_pct", -1),
+                 ("unemp_rate_2023", -1), ("job_growth_2018_2023", 1), ("migration_per_1000", 1),
+                 ("distinct_disasters_non_covid", -1), "comfy", None, "rain", ("airport_miles", -1), "family"]
+        rule = rules[i]
+        if rule is None:
+            return None
+        if rule == "rentchg":
+            if pd.isna(rca) or pd.isna(rcb):
+                return None
+            x, y, sign = rca, rcb, -1
+        elif rule == "comfy":
+            x, y, sign = months_in_range(ra), months_in_range(rb), 1
+        elif rule == "rain":
+            x, y, sign = abs(ra["precip_in_year"] - target), abs(rb["precip_in_year"] - target), -1
+        elif rule == "family":
+            if prf["family_latlon"] is None:
+                return None
+            x = scoring.haversine_miles(ra["lat"], ra["lon"], *prf["family_latlon"])
+            y = scoring.haversine_miles(rb["lat"], rb["lon"], *prf["family_latlon"])
+            sign = -1
+        else:
+            col, sign = rule
+            x, y = ra[col], rb[col]
+        if abs(x - y) < 1e-9:
+            return None
+        return "a" if (x - y) * sign > 0 else "b"
+
     fa, fb = fun_facts(ra), fun_facts(rb)
     data = {
         "a": {"html": card_html(ra, keys, n), "short": html_escape(short_a), "fit": f"{ra['fit']:.1f}"},
         "b": {"html": card_html(rb, keys, n), "short": html_escape(short_b), "fit": f"{rb['fit']:.1f}"},
         "rounds": rounds,
-        "facts": [{"label": la, "a": html_escape(x), "b": html_escape(y)} for (la, x), (_, y) in zip(fa, fb)],
+        "facts": [{"label": la, "a": html_escape(x), "b": html_escape(y), "better": better_side(i)}
+                  for i, ((la, x), (_, y)) in enumerate(zip(fa, fb))],
         "champ": "a" if ra["fit"] > rb["fit"] else "b",
     }
     sounds = {s: sound_b64(f"{s}.wav") for s in ["flip", "rip", "win"]}
-    components.html(battle_html(data, CSS, sounds, st.session_state["sound_on"]), height=640)
+    components.html(battle_html(data, CSS, sounds, st.session_state["sound_on"], height=720), height=720)
 
     champ = a if ra["fit"] > rb["fit"] else b
     st.subheader(f"🏆 {champ} wins, {max(ra['fit'], rb['fit']):.1f} to {min(ra['fit'], rb['fit']):.1f} in fit power")

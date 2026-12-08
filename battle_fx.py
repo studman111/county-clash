@@ -1,4 +1,4 @@
-"""The battle animation: two county cards fight one round per factor, runs in the visitor's browser.
+"""The battle animation (battle_fx): two county cards fight one round per factor, runs in the visitor's browser.
 
 Each round the losing card takes damage equal to the round's weight times the gap in percentile
 scores, so the card left with more health is always the county with the higher fit power.
@@ -27,7 +27,7 @@ html,body{margin:0;background:transparent;color:#F3EFE6;font-family:'Nunito',san
 #round .ic{font-size:54px}
 #round .nm{font-family:'Bungee',cursive;font-size:18px}
 #round .wt{font-size:13px;color:#c9c3b6}
-#verdict{position:absolute;left:0;right:0;bottom:66px;text-align:center;font-size:17px;font-weight:800;min-height:26px;padding:0 20px}
+#verdict{position:absolute;left:0;right:0;bottom:70px;text-align:center;font-size:17px;font-weight:800;min-height:26px;padding:0 20px}
 #verdict b{color:#F2B544}
 .lunge-r{transform:translateX(70px) rotate(4deg)!important}
 .lunge-l{transform:translateX(-70px) rotate(-4deg)!important}
@@ -38,9 +38,11 @@ html,body{margin:0;background:transparent;color:#F3EFE6;font-family:'Nunito',san
 .dmg{position:absolute;top:120px;width:100%;text-align:center;font-family:'Bungee',cursive;font-size:34px;color:#ff6b6b;
  text-shadow:0 2px 0 #101624;animation:float 1s ease-out forwards;pointer-events:none}
 @keyframes float{from{opacity:1;transform:translateY(0)}to{opacity:0;transform:translateY(-70px)}}
-#facts{position:absolute;left:50%;transform:translateX(-50%);top:120px;width:560px;display:none}
-.fact{display:grid;grid-template-columns:1fr 150px 1fr;align-items:center;gap:8px;background:#1b2335;border:2px solid #39435e;
- border-radius:12px;padding:8px 12px;margin:6px 0;animation:pop .45s cubic-bezier(.2,.8,.2,1) both}
+#facts{position:absolute;left:50%;transform:translateX(-50%);top:44px;width:620px;display:none}
+.fact{display:grid;grid-template-columns:1fr 210px 1fr;align-items:center;gap:8px;background:#1b2335;border:2px solid #39435e;
+ border-radius:10px;padding:4px 12px;margin:4px 0;font-size:14px;animation:pop .45s cubic-bezier(.2,.8,.2,1) both}
+.fact .best{color:#9be15d;text-shadow:0 0 10px rgba(155,225,93,.6)}.fact .best::after{content:' ✓'}
+#score{font-family:'Bungee',cursive;text-align:center;font-size:15px;color:#F2B544;margin-top:6px}
 @keyframes pop{from{opacity:0;transform:rotateX(80deg)}to{opacity:1;transform:none}}
 .fact .a{text-align:right;font-weight:800}.fact .b{text-align:left;font-weight:800}
 .fact .l{text-align:center;font-size:12px;color:#c9c3b6}
@@ -96,14 +98,18 @@ async function fight(){
     $('verdict').innerHTML=r.verdict; await wait(1500);
     rd.classList.remove('show'); va.className='val'; vb.className='val'; await wait(300);
   }
-  $('verdict').innerHTML='<b>Bonus round:</b> the facts behind the cards';
+  $('crown').textContent='Bonus round: the facts behind the cards'; $('crown').style.opacity=1;
   for(const s of ['left','right']) $(s).style.display='none';
   const f=$('facts'); f.style.display='block';
   f.innerHTML='<div class="fact" style="border-color:#F2B544"><div class="a">'+D.a.short+'</div><div class="l">vs</div><div class="b">'+D.b.short+'</div></div>';
+  $('verdict').innerHTML='';
+  let ba=0, bb=0; const sc=document.createElement('div'); sc.id='score';
   for(const x of D.facts){ const el=document.createElement('div'); el.className='fact';
-    el.innerHTML='<div class="a">'+x.a+'</div><div class="l">'+x.label+'</div><div class="b">'+x.b+'</div>'; f.appendChild(el); play('flip'); await wait(700); }
+    el.innerHTML='<div class="a'+(x.better==='a'?' best':'')+'">'+x.a+'</div><div class="l">'+x.label+'</div><div class="b'+(x.better==='b'?' best':'')+'">'+x.b+'</div>';
+    f.appendChild(el); if(x.better==='a') ba++; if(x.better==='b') bb++; play('flip'); await wait(650); }
+  sc.textContent='Bonus facts won: '+D.a.short+' '+ba+' · '+D.b.short+' '+bb+' (just for fun, the score is fit power)'; f.appendChild(sc);
   await wait(1600);
-  f.style.display='none'; for(const s of ['left','right']) $(s).style.display='block';
+  await wait(1200); f.style.display='none'; for(const s of ['left','right']) $(s).style.display='block';
   const wside=D.champ==='a'?'left':'right', lside=D.champ==='a'?'right':'left';
   $(wside).classList.add('champ'); $(lside).classList.add('ko');
   $('crown').textContent='🏆 '+(D.champ==='a'?D.a.short:D.b.short)+' wins!'; $('crown').style.opacity=1;
