@@ -16,6 +16,8 @@ import streamlit.components.v1 as components
 import scoring
 from scoring import FACTORS
 from pack_component import pack_html
+from battle_component import battle_html
+from html import escape as html_escape
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 st.set_page_config(page_title="County Clash", page_icon="🃏", layout="wide")
@@ -375,6 +377,7 @@ def page_deck():
                    "to make it count more.")
         pts = points()
         for k in h:
+            st.session_state.setdefault(f"star_{k}", 1)
             c1, c2, c3 = st.columns([4, 4, 2])
             c1.markdown(f"{FACTORS[k]['icon']} **{FACTORS[k]['name']}**")
             c2.radio(f"Stars for {FACTORS[k]['name']}", [1, 2, 3], key=f"star_{k}", horizontal=True,
@@ -505,7 +508,17 @@ def page_pack():
     def another():
         ss["pack_no"] += 1
         ss["pack_seed"] = random.randrange(10**9)
-    st.button("🎁 Rip another pack", on_click=another, type="primary", width="stretch")
+    st.button("🎁 Rip another pack", on_click=another, width="stretch")
+
+    st.subheader("⚔️ Take your pulls to battle")
+    st.caption("Pick two cards from this pack and see how they stack up, city against city.")
+    pulled = list(cards["label"])[::-1]  # Legendary first, then Epic, Rares and Commons
+    c1, c2 = st.columns(2)
+    pa = c1.selectbox("Your card", pulled, index=0, key=f"pull_a_{ss['pack_no']}")
+    pb = c2.selectbox("Challenger", [p for p in pulled if p != pa], index=0, key=f"pull_b_{ss['pack_no']}")
+    if st.button(f"⚔️ Battle: {pa.split(',')[0]} vs {pb.split(',')[0]}", type="primary", width="stretch"):
+        ss["battle_a"], ss["battle_b"] = pa, pb
+        st.switch_page(PAGES["battle"])
 
     st.caption("Want the full ranking? It is on the Leaderboard and map page.")
     st.page_link(PAGES["stats"], label="See the leaderboard", icon="🏆")
@@ -519,65 +532,23 @@ def page_battle():
     n = info["n"]
     st.title("Battle")
     labels = list(deck["label"])
-    default_b = labels.index("Benton County, AR") if "Benton County, AR" in labels else 1
+    ss = st.session_state
+    want_a = ss.get("battle_a") if ss.get("battle_a") in labels else labels[0]
+    fallback_b = "Benton County, AR" if "Benton County, AR" in labels and want_a != "Benton County, AR" else labels[1]
+    want_b = ss.get("battle_b") if ss.get("battle_b") in labels and ss.get("battle_b") != want_a else fallback_b
     c1, c2 = st.columns(2)
-    a = c1.selectbox("Your card", labels, index=0)
-    b = c2.selectbox("Challenger", labels, index=default_b if labels[default_b] != a else 1)
+    a = c1.selectbox("Your card", labels, index=labels.index(want_a))
+    b = c2.selectbox("Challenger", labels, index=labels.index(want_b))
+    ss["battle_a"], ss["battle_b"] = a, b
     ra = deck[deck["label"] == a].iloc[0]
     rb = deck[deck["label"] == b].iloc[0]
     if a == b:
         st.info("Pick two different counties.")
         st.stop()
 
-    l, mid, r = st.columns([5, 2, 5])
-    with l:
-        show_cards(deck[deck["label"] == a], keys, n, big=True)
-    with mid:
-        st.markdown('<div class="cc-vs">VS</div>', unsafe_allow_html=True)
-    with r:
-        show_cards(deck[deck["label"] == b], keys, n, big=True, stagger=0)
-
     pts = points()
     prf = prefs()
-    champ = a if ra["fit"] > rb["fit"] else b
-    if st.session_state.get("last_battle") != (a, b):
-        st.session_state["last_battle"] = (a, b)
-        play("win.wav")
     short_a, short_b = a.split(",")[0], b.split(",")[0]
-
-    st.subheader("Round by round")
-    wins = {a: 0, b: 0}
-    for k in keys:
-        va, vb = ra[f"val_{k}"], rb[f"val_{k}"]
-        pa, pb = ra[f"pct_{k}"], rb[f"pct_{k}"]
-        f = FACTORS[k]
-        if abs(pa - pb) < 1e-9:
-            verdict = "It's a tie."
-        else:
-            w, vw, vl = (a, va, vb) if pa > pb else (b, vb, va)
-            wins[w] += 1
-            gap = abs(vw - vl)
-            target = prf["rain_target"]
-            phrases = {
-                "rent": f"is ${gap:,.0f} a month cheaper",
-                "afford": f"takes {gap:.1f} points less of a typical income for rent",
-                "jobs": f"grew jobs {gap:.1f} points faster from 2018 to 2023",
-                "safety": f"had {gap:.0f} fewer federal disaster{'' if round(gap) == 1 else 's'} since 2015",
-                "momentum": f"pulls in {gap:.1f} more net movers per 1,000 residents",
-                "weather": f"has {gap:.0f} more comfortable month{'s' if gap != 1 else ''} a year",
-                "rain": f"is {abs(abs(vl - target) - abs(vw - target)):.0f} inches closer to your ideal of {target} inches",
-                "airport": f"is {gap:.0f} mile{'' if round(gap) == 1 else 's'} closer to an airline airport",
-                "family": f"is {gap:,.0f} mile{'' if round(gap) == 1 else 's'} closer to family",
-            }
-            verdict = f"**{w.split(',')[0]}** {phrases[k]}."
-        line = (f"{f['icon']} **{f['name']}** ({pts[k]:.0f}% of your score) · "
-                f"{short_a}: {fmt_value(k, va)} vs {short_b}: {fmt_value(k, vb)} → {verdict}")
-        st.markdown(line.replace("$", "\\$"))  # a plain $ would be read as a math formula
-    st.subheader(f"🏆 {champ} wins, {max(ra['fit'], rb['fit']):.1f} to {min(ra['fit'], rb['fit']):.1f} in fit power")
-    st.caption(f"{a} took {wins[a]} rounds and {b} took {wins[b]}. The winner is the county with the higher fit power, "
-               "so a round with more stars counts for more.")
-
-    st.subheader("Tale of the tape")
     rh = load_rent_history()
 
     def rent_change(geoid):
@@ -595,6 +566,71 @@ def page_battle():
         if prf["family_latlon"] is None:
             return "pick a family county to see"
         return f"{scoring.haversine_miles(row['lat'], row['lon'], *prf['family_latlon']):,.0f} miles"
+
+    # one round per factor in the hand, the losing card takes weight x score gap in damage
+    rounds, wins = [], {"a": 0, "b": 0}
+    target = prf["rain_target"]
+    for k in keys:
+        va, vb = ra[f"val_{k}"], rb[f"val_{k}"]
+        sa, sb = ra[f"pct_{k}"], rb[f"pct_{k}"]
+        f = FACTORS[k]
+        if abs(sa - sb) < 1e-9:
+            winner, verdict, dmg = "tie", "It's a tie, nobody takes damage.", 0.0
+        else:
+            winner = "a" if sa > sb else "b"
+            wins[winner] += 1
+            name_w = short_a if winner == "a" else short_b
+            vw, vl = (va, vb) if winner == "a" else (vb, va)
+            gap = abs(vw - vl)
+            plural = "" if round(gap) == 1 else "s"
+            phrases = {
+                "rent": f"is ${gap:,.0f} a month cheaper",
+                "afford": f"takes {gap:.1f} points less of a typical income for rent",
+                "jobs": f"grew jobs {gap:.1f} points faster from 2018 to 2023",
+                "safety": f"had {gap:.0f} fewer federal disaster{plural} since 2015",
+                "momentum": f"pulls in {gap:.1f} more net movers per 1,000 residents",
+                "weather": f"has {gap:.0f} more comfortable month{plural} a year",
+                "rain": f"is {abs(abs(vl - target) - abs(vw - target)):.0f} inches closer to your ideal of {target} inches",
+                "airport": f"is {gap:.0f} mile{plural} closer to an airline airport",
+                "family": f"is {gap:,.0f} mile{plural} closer to family",
+            }
+            verdict = f"<b>{html_escape(name_w)}</b> {phrases[k]}."
+            if fmt_value(k, va) == fmt_value(k, vb):
+                verdict = f"Basically a tie. <b>{html_escape(name_w)}</b> edges it by a hair."
+            dmg = pts[k] / 100 * abs(sa - sb)
+        rounds.append({"icon": f["icon"], "name": f["name"], "weight": round(pts[k]),
+                       "va": fmt_value(k, va), "vb": fmt_value(k, vb), "winner": winner,
+                       "verdict": verdict, "dmg": dmg})
+
+    def fun_facts(row):
+        rc = rent_change(row["GEOID"])
+        return [
+            ("Population, 2024", f"{row['POPESTIMATE2024']:,.0f}"),
+            ("Typical rent, Sept 2026", f"${row['rent_2026_09']:,.0f}/mo"),
+            ("Rent change, last 12 months", "n/a" if pd.isna(rc) else f"{rc:+.1f}%"),
+            ("Median household income, 2022", f"${row['income_2022']:,.0f}"),
+            ("Unemployment rate, 2023", f"{row['unemp_rate_2023']:.1f}%"),
+            ("Average July temperature", f"{row['tavg_07']:.0f} °F"),
+            ("Average January temperature", f"{row['tavg_01']:.0f} °F"),
+            ("Rain and snow per year", f"{row['precip_in_year']:.0f} in"),
+            ("Nearest airline airport", f"{row['airport_code']}, {row['airport_miles']:.0f} mi"),
+        ]
+    fa, fb = fun_facts(ra), fun_facts(rb)
+    data = {
+        "a": {"html": card_html(ra, keys, n), "short": html_escape(short_a), "fit": f"{ra['fit']:.1f}"},
+        "b": {"html": card_html(rb, keys, n), "short": html_escape(short_b), "fit": f"{rb['fit']:.1f}"},
+        "rounds": rounds,
+        "facts": [{"label": la, "a": html_escape(x), "b": html_escape(y)} for (la, x), (_, y) in zip(fa, fb)],
+        "champ": "a" if ra["fit"] > rb["fit"] else "b",
+    }
+    sounds = {s: sound_b64(f"{s}.wav") for s in ["flip", "rip", "win"]}
+    components.html(battle_html(data, CSS, sounds, st.session_state["sound_on"]), height=640)
+
+    champ = a if ra["fit"] > rb["fit"] else b
+    st.subheader(f"🏆 {champ} wins, {max(ra['fit'], rb['fit']):.1f} to {min(ra['fit'], rb['fit']):.1f} in fit power")
+    st.caption(f"{a} took {wins['a']} rounds and {b} took {wins['b']}. In each round the losing card loses health "
+               "equal to the round's weight times the gap in percentile scores, so the card with more health left "
+               "is always the county with the higher fit power.")
 
     def fact_rows(row):
         rc = rent_change(row["GEOID"])
@@ -619,12 +655,13 @@ def page_battle():
              f"{row['airport_name']} ({row['airport_code']}), {row['airport_miles']:.0f} miles"),
             ("👨‍👩‍👧 Distance to family", fam_miles(row)),
         ]
-    fa, fb = fact_rows(ra), fact_rows(rb)
-    tape = pd.DataFrame({"Fact": [x[0] for x in fa], a: [x[1] for x in fa], b: [x[1] for x in fb]})
-    st.dataframe(tape, hide_index=True, width="stretch", height=600)
-    st.caption("Sources: Census Bureau (population 2024, metro areas 2023), Zillow (rent), USDA ERS (income 2022, "
-               "jobs 2018 to 2023), FEMA (disasters), NOAA nClimDiv (weather 2015 to 2024), OurAirports (airports). "
-               "Distances are straight lines between county centers.")
+    with st.expander("📋 See every fact side by side"):
+        ta, tb = fact_rows(ra), fact_rows(rb)
+        tape = pd.DataFrame({"Fact": [x[0] for x in ta], a: [x[1] for x in ta], b: [x[1] for x in tb]})
+        st.dataframe(tape, hide_index=True, width="stretch", height=600)
+        st.caption("Sources: Census Bureau (population 2024, metro areas 2023), Zillow (rent), USDA ERS (income 2022, "
+                   "jobs 2018 to 2023), FEMA (disasters), NOAA nClimDiv (weather 2015 to 2024), OurAirports (airports). "
+                   "Distances are straight lines between county centers.")
 
     month_names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
     temps = pd.DataFrame([{"Month": m, "County": lab, "Average temperature (°F)": row[f"tavg_{i:02d}"]}
@@ -804,7 +841,9 @@ Every factor is a stat on the card. Your power points decide how much each stat 
 6. **Card type.** A card's type comes from its best stat among the factors you gave points to,
    such as Thrifty for rent or Booming for job growth. The bar under each stat shows where the county stands among the counties in your deck.
 7. **Battle.** Each round compares the two counties on one factor in plain terms, such as dollars of rent or miles
-   to an airport. The overall winner is the county with the higher fit power.
+   to an airport. Both cards start with 100 health, and the loser of a round loses health equal to the round's
+   weight times the gap in percentile scores. The card with more health at the end is always the county with
+   the higher fit power.
 """)
     probs = deck_problems()
     if not probs:
